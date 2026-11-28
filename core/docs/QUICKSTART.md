@@ -271,6 +271,9 @@ Then run the complete app gate:
 deno task ci
 ```
 
+The standard scaffold can run CI offline after its dependency cache is warm. On
+a fresh runner, run this task with registry access and retain the Deno cache.
+
 ## 3. Serve it
 
 ```sh

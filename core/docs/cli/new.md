@@ -206,6 +206,10 @@ project-local helper file. Existing tests that construct PGlite or call
 `testCtx({ app })` still choose their own backend; inject the `withTestDb`
 callback's database to move those tests too.
 
+For apps that freeze the lockfile, follow the pin refresh in the Rundown before
+freezing it again. Run the saved `test:pg` task during that refresh to record
+the dependencies it uses. [Rundown](../rundown.md)
+
 Cleanup is attempted after every callback. External cleanup failure fails the
 test and can leave a temporary database requiring operator cleanup; it does not
 turn a passing callback into evidence that the database was dropped.
@@ -236,11 +240,14 @@ The generated `deno task test` runs the offline `migrate drift` gate before the
 test runner, so the inner loop also refuses a stale committed migration. The
 `ci` task reaches that gate through `test` exactly once.
 
-Step 5 is the only one that reaches the network, and it is best-effort. If the
-cache or the first migration fails, the run prints that step's make-up command
-and still initialises git when it can. If cache warming failed, the zero-age
-override remains for that retry; remove it after the lock is successfully
-warmed. You are never left with a half-scaffolded directory.
+For a cold CI runner, warm its cache by running `deno task ci` with registry
+access. Keep that cache for offline runs.
+
+During `hazelnut new`, the cache warm in step 5 can reach the network and is
+best-effort. If the cache or the first migration fails, the run prints that
+step's make-up command and still initialises git when it can. If cache warming
+failed, the zero-age override remains for that retry; remove it after the lock
+is successfully warmed. You are never left with a half-scaffolded directory.
 
 ## Decisions worth knowing {#design-decisions}
 

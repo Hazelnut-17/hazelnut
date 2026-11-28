@@ -174,10 +174,10 @@ checked. Every verb answers this way for a misspelled flag, an unknown flag, or
 a value flag given no value — `--json=true` is exit 2 here, because `--json`
 takes no value. Read it as "fix the command line", never as "the app is clean".
 
-So `deno task ci` fails on a ship-blocking finding and on nothing else — a warn
-you decided to live with does not stop a build. That lane is offline, so you can
-run it as often as you like. The release lane is the one to run before you ship;
-the rundown's own section on the lanes says which it is and why.
+A ship-blocking finding makes the verification step of `deno task ci` fail.
+Warnings remain visible while that step succeeds. The CLI and lint runner need
+their dependencies cached to run offline. Run the release lane before shipping.
+See the [Rundown](../rundown.md) for both lanes and cache preparation.
 
 ## Fixing a finding
 

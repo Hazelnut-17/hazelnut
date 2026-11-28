@@ -215,10 +215,17 @@ resolve two Drizzle builds. Several entries look optional and are not:
 **Commit `deno.lock` in the same change as the pin** — that is what makes CI
 resolve the bytes you tested against.
 
+Run the app's usual CI tasks while updating the lockfile. Even after
+`deno install` updates the pin, Deno may add dependency entries when
+`migrate drift` first loads the new CLI. Review the final lockfile diff and
+repeat the checks with the lock frozen.
+
 **`deno task ci` is the verdict you run in the loop** — lint, type-check,
-`verify`, the committed-`drizzle/` staleness gate, and your tests. Nothing in it
-reaches the network, so it answers the same on a plane as it does at your desk,
-and you can ask it as often as you like.
+`verify`, the committed-`drizzle/` staleness gate, and your tests. The standard
+scaffold can run it offline once its dependencies are cached. On a fresh runner,
+run `deno task ci` once while registries are reachable and retain that Deno
+cache. A frozen `deno install` can leave code used by the lint plugin or CLI
+uncached.
 
 `deno task audit` reads that lock against the advisory database. It fails when
 the feed is unreachable rather than passing, which is the point: a scanner that
