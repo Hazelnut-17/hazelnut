@@ -244,7 +244,8 @@ function checkLock(
       id: "supply-chain/lock",
       status: "warn",
       detail: "no deno.lock — dependency hashes are unbounded until one exists",
-      fix: "run `deno cache main.ts` and commit deno.lock",
+      fix:
+        "restore the committed lock if the dependency inputs are unchanged. To rebuild it, run the app's CI with a writable lockfile, review and commit deno.lock, then repeat the checks with it frozen",
     };
   }
   if (tracked === "denied") {
@@ -717,7 +718,7 @@ function noteUnreadable(
 }
 
 /**
- * Every framework version this tree names — this `deno.json`, its WORKSPACE MEMBERS, and the app sources.
+ * Every framework version loaded from the app config and scanned project files.
  *
  * A consumer's `deno.json` states the framework version dozens of times: once per import-map entry, and
  * again inside every CLI task line. The pin checks read the import map, so a bump that moves the imports
@@ -773,10 +774,10 @@ function checkVersionCoherent(
   }
   if (found.size === 1) {
     const [only, paths] = [...found.entries()][0]!;
-    const where = `${name}, its workspace members, and this app's sources`;
+    const where = `${name} and the scanned project files`;
     // The tree agrees with ITSELF; the second half of coherence is whether it agrees with the CLI reading it.
     // Both numbers are in hand right here, and for six releases nothing compared them — a 0.17.0 CLI read a
-    // 0.11.0 tree and answered `✓`. Same sentence the multi-version branch already uses, aimed at the reader.
+    // 0.11.0 tree and answered `✓`.
     if (only !== FRAMEWORK_VERSION) {
       const locations = [...paths].map((path) =>
         Object.hasOwn(sources, path) ? path : `${name}:${path}`
@@ -789,7 +790,7 @@ function checkVersionCoherent(
             locations.join(", ")
           }`,
         fix:
-          `run this app's own \`deno task doctor\`, which is pinned to ${only} and answers for the version it is built on; to MOVE the app, make every \`jsr:@hazelnut/core@${only}\` read \`@${FRAMEWORK_VERSION}\` — imports, tasks, lint.plugins, the Dockerfile CMD — and re-run`,
+          `run this app's own \`deno task doctor\` to check its current pin. To move it, update every listed framework pin from ${only} to ${FRAMEWORK_VERSION}, including imports, tasks, lint.plugins, the Dockerfile cache command and CMD. Then re-run`,
       }, unreadable);
     }
     return noteUnreadable({
@@ -820,9 +821,9 @@ function checkVersionCoherent(
     status: "fail",
     detail: `this tree names ${found.size} framework versions — ${
       where.join("; ")
-    }; whichever is behind, the half that reads it is not the half your app is built on`,
+    }`,
     fix:
-      `make every \`jsr:@hazelnut/core@<version>\` the same version — ${name}, every workspace member's own config, tasks, lint.plugins, and test imports included`,
+      "align the published framework pins at the reported locations, then re-run doctor",
   }, unreadable);
 }
 

@@ -8,6 +8,17 @@ an app root. It checks the **environment**: the Deno line, the lock file, the
 project config, the framework pin, and the database. Whether your app's own code
 is correct is a different question and not this verb's job.
 
+## Recovering a missing lockfile
+
+If the dependency inputs are unchanged and the lockfile is in the current
+commit, restore it with `git restore --source=HEAD -- deno.lock` before running
+doctor. Deno resolves the CLI before doctor starts and can write a new lockfile
+or stop at dependency resolution.
+
+To rebuild the lockfile, run the app's normal CI tasks with a writable lockfile
+so Deno records the dependencies of the app, CLI and tests. Review and commit
+`deno.lock`, then repeat the checks with the lockfile frozen.
+
 ## Checks
 
 | Check                        | ok                                                                                                                                                            | warn                                                                                                                                                   | fail                                                                                                                                                              |
@@ -25,7 +36,7 @@ is correct is a different question and not this verb's job.
 | `pin/portable`               | the pin travels with the app, or names a published module                                                                                                     | the pin is a host-absolute path — this machine only                                                                                                    | —                                                                                                                                                                 |
 | `pin/certified`              | every published module pin is certified against the core pin                                                                                                  | —                                                                                                                                                      | a module pin is unknown, certified against a different core, a published module with no published core pin, two core versions, or the same module at two versions |
 | `pin/dependencies`           | shared dependency pins match the ones this build resolves                                                                                                     | one differs — the package would load twice, at two versions                                                                                            | —                                                                                                                                                                 |
-| `pin/version-coherent`       | no published version (path/vendor pin), or every published specifier names one version and it is the one reading them                                         | they all name one version, but not the one you ran — the app is pinned to a different release than this CLI — or a file in that scan could not be read | `deno.json`, a workspace member, or app source names two or more published versions                                                                               |
+| `pin/version-coherent`       | no published version (path/vendor pin), or every published specifier names one version and it is the one reading them                                         | they all name one version, but not the one you ran — the app is pinned to a different release than this CLI — or a file in that scan could not be read | the scanned files name two or more published versions                                                                                                             |
 | `db/postgres`                | no `DATABASE_URL` (the PGlite dev shape), or PostgreSQL 16+                                                                                                   | —                                                                                                                                                      | the URL is unreachable, or the server is older than 16                                                                                                            |
 | `db/pgvector`                | the extension is available                                                                                                                                    | unavailable — a `vector()` field will fail `CREATE EXTENSION`                                                                                          | —                                                                                                                                                                 |
 
@@ -41,8 +52,9 @@ nothing is claiming to be the production serve command. An app with no
 `Dockerfile` passes `dockerfile/least-privilege` the same way — nothing claims a
 container CMD. A `Dockerfile` that is present but cannot be read does not pass:
 the check warns that least-privilege was not checked. `pin/version-coherent`
-warns when any file in its scan cannot be read, instead of reporting that this
-app's sources were checked. When a `Dockerfile` is present, doctor reads the
+reports unreadable paths and warns if the available pins otherwise pass. Its
+scan includes the app config, workspace member configs, app source and the
+`Dockerfile`. For the least-privilege check, doctor reads the Dockerfile's
 **final stage** (after the last `FROM`, `#` comments stripped): the last `CMD`
 must match `\blaunch\b` and must not grant `-A` / `--allow-all`, any
 `ENTRYPOINT` in that stage must not grant `-A` either, and the last `USER` must

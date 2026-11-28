@@ -4,7 +4,7 @@ import {
 } from "../core/framework-literals.ts";
 import { fingerprint, type Violation } from "../core/verifier-contract.ts";
 
-/** `jsr:@hazelnut/core@<version>` literals across deno.json + app source that name more than one
+/** Published framework pins across project files that name more than one
  *  version — a half-upgraded app whose task line still runs the old CLI. Ship-blocks live in
  *  `deno lint` (ci step 1, current plugin) as well as this fold, because a leftover task is
  *  the old CLI and cannot gate itself. Core-safe: no capability-module import. */
@@ -30,6 +30,8 @@ export function versionLiteralViolations(
     : `${mixed}; ${skipped}`;
   if (message === null) return [];
   const unreadOnly = mixed === null;
+  const alignPins =
+    "align the published framework versions in the listed files";
   const at = { file: "deno.json", startLine: 1 };
   const responsible = {
     kind: "unknown" as const,
@@ -51,8 +53,10 @@ export function versionLiteralViolations(
     fixHint: {
       kind: "text",
       guidance: unreadOnly
-        ? "make the listed path(s) readable and re-run"
-        : "make every `jsr:@hazelnut/core@<version>` in deno.json and app source the same version",
+        ? "make the listed paths readable and re-run"
+        : skipped === null
+        ? `${alignPins}, then re-run`
+        : `make the unreadable paths readable and ${alignPins}, then re-run`,
     },
     fingerprint: fingerprint({
       id: "version/projection-fresh",

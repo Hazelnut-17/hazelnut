@@ -39,31 +39,33 @@ a breaking release, include its migration and process restart order in the patch
 plan.
 
 The core pin is written in more than one place: `deno.json`'s `imports` map,
-every CLI task line, `lint.plugins`, and — if you deploy the scaffolded
-container — the `Dockerfile` `CMD`. Move them together. `hazelnut doctor` and
-`deno lint` both refuse a tree that names two or more published versions; a
-leftover `Dockerfile` `CMD` is one of the seats they read, not a silent
-exception.
+every CLI task line, `lint.plugins`, and, when you deploy the scaffolded
+container, the `Dockerfile` cache command and `CMD`. Move them together.
+`hazelnut doctor` and `deno lint` both refuse a tree that names two or more
+published versions; a leftover `Dockerfile` `CMD` is one of the seats they read,
+not a silent exception.
 
 ### How to bump the pin {#pin-upgrade}
 
-One edit, then the lock. Core has no automated pin-rewriter.
+Update the pin in every project file that names it, then refresh the lock.
 
 Before editing, run the target version's `doctor` from your app root. When the
 tree is coherent at an older version, the version warning lists the locations
 that still name the old pin, including the config keys and source files. Review
-these locations before changing the imports, task lines, lint plugin and image
-entry point. Review dependency changes and the lock separately.
+these locations before changing the imports, task lines, lint plugin, image
+cache command and image entry point. Review dependency changes and the lock
+separately.
 
 1. Read the GitHub Release body for the tag you are taking. A PATCH body has no
    Breaking section; a MINOR while `0.x` may (`§release-class`).
 2. Replace the old pin with the new one in every seat that names
    `@hazelnut/core@<version>`: `deno.json` `imports`, every CLI task line,
-   `lint.plugins`, the `Dockerfile` `CMD`, and any test file that embeds the
-   specifier. `pin/version-coherent` catches a _mixed_ tree; a uniformly-stale
-   test file is silent.
-3. `deno cache main.ts` so `deno.lock` records the new hashes, then commit the
-   lock.
+   `lint.plugins`, the `Dockerfile` cache command and `CMD`, and any test file
+   that embeds the specifier. `pin/version-coherent` catches a _mixed_ tree; a
+   uniformly-stale test file is silent.
+3. Run `deno install` from the app root with a writable lockfile so it records
+   the new pin. For a just-published version, see
+   [Dependency age](#dependency-age-dependency-age).
 4. If the Release body's Upgrade section names a schema change, run
    `hazelnut migrate ./app.ts generate`, review the plan, commit it, and `apply`
    it before the new pin serves traffic. New code against an unmigrated database
@@ -74,7 +76,10 @@ entry point. Review dependency changes and the lock separately.
    cache failed, retry it first, then remove the field (or set it back to `24`)
    — doctor warns while it is zero. Existing apps may need to remove an older
    scaffold's field manually.
-6. Run the app's own `deno task ci`.
+6. Run the app's usual CI tasks while the lockfile is writable. If you build the
+   scaffolded container, run the Dockerfile's frozen cache command too. Review
+   and commit the final lockfile with the pin, then repeat the checks with the
+   lock frozen.
 
 For an upgrade from before 0.74.0, a reference using `onDelete: "set-null"` may
 change from a database-owned action to a framework-owned sweep. Before applying
