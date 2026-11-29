@@ -30,7 +30,11 @@ import {
 import { flagValue } from "./flag-roster.ts";
 import { NutCollisionError } from "./scaffold-nut.ts";
 import { launchBlockedByPath, namedRunGrantBlockedMessage } from "./doctor.ts";
-import { loadDoctorSources, readDenoConfigReport } from "../core/app-walk.ts";
+import {
+  loadDoctorSources,
+  readDenoConfigReport,
+  readDoctorWorkspaceRoot,
+} from "../core/app-walk.ts";
 import {
   appDirFromArg,
   atomicWrite,
@@ -261,6 +265,8 @@ export async function dispatchScaffold(
       denoVersion: Deno.version.deno,
       pathEnv: Deno.env.get("PATH") ?? "",
       denoJson: config.text ?? null,
+      workspaceRoot: readDoctorWorkspaceRoot("."),
+      readImportMap: read,
       packageJson,
       denoJsonName: config.name ?? "deno.json",
       lockExists: exists("deno.lock"),

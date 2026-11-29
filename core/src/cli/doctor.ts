@@ -14,7 +14,14 @@ export {
   namedRunGrantBlockedMessage,
 } from "../core/run-grant.ts";
 import { certifiedCore } from "../core/module-pins.ts";
-import { fileURLToPath } from "node:url"; // file-URL → fs path (URL.pathname yields /C:/… on Windows)
+import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
+import { APP_SOURCE_EXTS, isDenoWorkspaceMember } from "../core/app-walk.ts";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import {
+  resolveSourceImport,
+  type SourceImportMap,
+} from "../core/source-import-map.ts";
+import { SourceAst } from "../invariants/source-ast.ts";
 import {
   collectFrameworkVersionLiterals,
   FRAMEWORK_VERSION_LITERAL,
@@ -62,6 +69,8 @@ export interface DoctorProbes {
    *  it, named `--allow-run=deno` grants cannot resolve (`hazelnut launch`'s serve lane). */
   readonly pathEnv: string;
   readonly denoJson: string | null; // the config file's content, null when absent
+  readonly workspaceRoot?: { readonly path: string; readonly text: string };
+  readonly readImportMap?: (path: string) => string | null;
   /** package.json scripts are `deno task` fallbacks; null when absent, undefined for older/injected callers. */
   readonly packageJson?: string | null;
   /** Which spelling was actually read — `deno.json` or `deno.jsonc`. Deno resolves either; a remedy that
@@ -469,10 +478,10 @@ function publishedHazelnutPin(
 }
 
 function checkCertifiedPins(
-  imports: Readonly<Record<string, string>> | undefined,
+  specifiers: readonly string[],
 ): DoctorFinding {
   const pins: Array<{ name: string; version: string }> = [];
-  for (const spec of Object.values(imports ?? {})) {
+  for (const spec of specifiers) {
     const pin = publishedHazelnutPin(spec);
     if (pin !== null) pins.push(pin);
   }
@@ -541,6 +550,176 @@ function checkCertifiedPins(
     status: "ok",
     detail:
       `${seen.size} published module pin(s) certified against core ${core}`,
+  };
+}
+
+type PinImportConfig = Omit<SourceImportMap, "base"> & {
+  readonly importMap?: string;
+};
+
+function readPinImportMap(
+  config: PinImportConfig,
+  base: string,
+  read: DoctorProbes["readImportMap"],
+): SourceImportMap | null {
+  if (config.importMap === undefined) return { ...config, base };
+  try {
+    const url = new URL(config.importMap, base);
+    if (url.protocol !== "file:") return null;
+    const text = read?.(fileURLToPath(url));
+    if (text == null) return null;
+    const map = parseDenoConfig(text) as PinImportConfig | null;
+    return map && typeof map === "object" && !Array.isArray(map)
+      ? { ...map, base: url.href }
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+function checkProjectCertifiedPins(
+  workspace: unknown,
+  sources: Readonly<Record<string, string>>,
+  unreadable: readonly string[],
+  maps: readonly { map: SourceImportMap | null; path: string }[],
+  readImportMap: DoctorProbes["readImportMap"],
+): DoctorFinding {
+  const cwd = Deno.cwd();
+  const projectPath = (path: string) =>
+    relative(cwd, resolve(cwd, path)).split(sep).join("/");
+  const configBase = (path: string) =>
+    pathToFileURL(resolve(cwd, dirname(path)) + sep).href;
+  const unchecked: string[] = [];
+  const rootLayers = maps.map(({ map, path }) => {
+    if (map === null) unchecked.push(path);
+    return map;
+  });
+  const scopes = new Map<string, {
+    path: string;
+    config: PinImportConfig | null;
+    files: Map<string, string>;
+  }>();
+  const root = { path: "", config: null, files: new Map<string, string>() };
+  // Select Deno's preferred config, including a higher-precedence read failure.
+  for (
+    const path of [...new Set([...Object.keys(sources), ...unreadable])].sort()
+  ) {
+    const match = /^(.+)\/deno\.jsonc?$/.exec(projectPath(path));
+    const dir = match?.[1];
+    if (dir === undefined || dir.startsWith("../") || scopes.has(dir)) continue;
+    const scope = {
+      path,
+      config: null as PinImportConfig | null,
+      files: new Map<string, string>(),
+    };
+    scopes.set(dir, scope);
+    if (!isDenoWorkspaceMember(workspace, dir)) continue;
+    try {
+      const text = sources[path];
+      if (text !== undefined) {
+        scope.config = parseDenoConfig(text) as PinImportConfig | null;
+      }
+    } catch {
+      // Leave the selected config unchecked rather than falling back to deno.jsonc.
+    }
+    if (scope.config === null) unchecked.push(path);
+  }
+  const sourceScope = (file: string) => {
+    if (file.startsWith("../")) return undefined;
+    let dir = dirname(file).split(sep).join("/");
+    while (dir !== "." && !scopes.has(dir)) {
+      dir = dirname(dir).split(sep).join("/");
+    }
+    return scopes.get(dir) ?? root;
+  };
+  for (const path of unreadable) {
+    if (!APP_SOURCE_EXTS.some((ext) => path.endsWith(ext))) continue;
+    const scope = sourceScope(projectPath(path));
+    if (scope === root || scope?.config) unchecked.push(path);
+  }
+  for (const [path, text] of Object.entries(sources)) {
+    if (
+      !APP_SOURCE_EXTS.some((ext) => path.endsWith(ext)) ||
+      !/\b(?:import|export)\b/.test(text)
+    ) continue;
+    sourceScope(projectPath(path))?.files.set(path, text);
+  }
+
+  let rootFinding: DoctorFinding | undefined;
+  let checked = 0;
+  for (const scope of [root, ...scopes.values()]) {
+    const { path, config, files } = scope;
+    if (scope !== root && config === null) continue;
+    const layers = config === null ? rootLayers : [
+      readPinImportMap(config, configBase(path), readImportMap),
+      ...rootLayers,
+    ];
+    if (layers.some((layer) => layer === null)) {
+      if (path && layers[0] === null) unchecked.push(path);
+      continue;
+    }
+    const usable = layers.filter((layer) => layer !== null);
+    const mappedImports: Record<string, string> = Object.assign(
+      {},
+      ...usable.slice().reverse().map((map) => map.imports),
+    );
+    const specifiers = Object.values(mappedImports);
+    const locations: string[] = [];
+    for (const [file, text] of files) {
+      try {
+        const ast = new SourceAst(text, file);
+        const referrer = pathToFileURL(resolve(cwd, file)).href;
+        for (const node of ast.nodes) {
+          const source = node.type === "TSExternalModuleReference"
+            ? node.expression
+            : [
+                "ImportDeclaration",
+                "ImportExpression",
+                "ExportNamedDeclaration",
+                "ExportAllDeclaration",
+                "TSImportType",
+              ].includes(node.type)
+            ? node.source
+            : undefined;
+          const imported = ast.string(source);
+          if (imported === null) continue;
+          const resolved = resolveSourceImport(imported, referrer, usable);
+          if (resolved !== null && publishedHazelnutPin(resolved) !== null) {
+            specifiers.push(resolved);
+            if (!locations.includes(file)) locations.push(file);
+          }
+        }
+      } catch {
+        unchecked.push(file);
+      }
+    }
+    const finding = checkCertifiedPins(specifiers);
+    if (finding.status === "fail") {
+      return {
+        ...finding,
+        detail: (path ? `${path}: ` : "") + finding.detail +
+          (locations.length > 0
+            ? `; import locations: ${locations.join(", ")}`
+            : ""),
+      };
+    }
+    if (scope === root) rootFinding = finding;
+    else checked++;
+  }
+  if (unchecked.length > 0) {
+    return {
+      id: "pin/certified",
+      status: "warn",
+      detail: `could not read or parse these files for package certification: ${
+        unchecked.join(", ")
+      }`,
+      fix: "make the listed files readable and valid, then re-run doctor",
+    };
+  }
+  return checked === 0 ? rootFinding! : {
+    ...rootFinding!,
+    detail:
+      `published module pins checked in the app and ${checked} workspace member(s)`,
   };
 }
 
@@ -1016,6 +1195,8 @@ function checkDenoJson(
   name = "deno.json",
   packageJson?: string | null,
   unreadable: readonly string[] = [],
+  workspaceRoot?: DoctorProbes["workspaceRoot"],
+  readImportMap?: DoctorProbes["readImportMap"],
 ): DoctorFinding[] {
   if (raw === null) {
     const configUnreadable = unreadable.find((path) =>
@@ -1038,6 +1219,7 @@ function checkDenoJson(
     }];
   }
   let cfg: {
+    workspace?: unknown;
     tasks?: Record<string, string>;
     nodeModulesDir?: string;
     // Deno's schema: minutes as a number OR a string (minutes / ISO-8601 duration / RFC3339 cutoff / "0"),
@@ -1047,6 +1229,8 @@ function checkDenoJson(
       | string
       | { age?: number | string; exclude?: readonly string[] };
     imports?: Record<string, string>;
+    importMap?: string;
+    scopes?: SourceImportMap["scopes"];
     exclude?: readonly string[];
     lint?: {
       plugins?: readonly string[];
@@ -1065,6 +1249,25 @@ function checkDenoJson(
       fix: "fix the syntax error (deno lint names it)",
     }];
   }
+  const parentConfig = workspaceRoot === undefined
+    ? undefined
+    : parseDenoConfig(workspaceRoot.text) as typeof cfg;
+  const localMap = readPinImportMap(
+    cfg,
+    pathToFileURL(resolve(".") + sep).href,
+    readImportMap,
+  );
+  const parentMap = parentConfig && workspaceRoot
+    ? readPinImportMap(
+      parentConfig,
+      pathToFileURL(resolve(dirname(workspaceRoot.path)) + sep).href,
+      readImportMap,
+    )
+    : undefined;
+  const imports = { ...parentMap?.imports, ...localMap?.imports };
+  const inheritedImports = Object.entries(parentMap?.imports ?? {}).filter(
+    ([key]) => !Object.hasOwn(localMap?.imports ?? {}, key),
+  );
   let packageScripts: Record<string, string> = {};
   let packageJsonUnreadable = false;
   if (packageJson !== undefined && packageJson !== null) {
@@ -1181,12 +1384,12 @@ function checkDenoJson(
       },
   );
   out.push(dependencyAgeFinding(cfg.minimumDependencyAge));
-  const pin = cfg.imports?.["hazelnut"];
+  const pin = imports.hazelnut;
   // EVERY framework key, not just the bare one. Layering the surface turned one pin into six — `hazelnut/`
   // plus an exact key per concern subpath, plus the `@hazelnut/core` identity a capability module addresses
   // core by — and a check that reads only `imports["hazelnut"]` reports 7/7 green on an app whose
   // `hazelnut/query` points at a path that was moved. The verb's whole job is to find that before boot does.
-  const frameworkPins = Object.entries(cfg.imports ?? {})
+  const frameworkPins = Object.entries(imports)
     .filter(([k]) =>
       k === "hazelnut" || k.startsWith("hazelnut/") ||
       k === "@hazelnut/core" || k.startsWith("@hazelnut/core/")
@@ -1195,9 +1398,16 @@ function checkDenoJson(
   // "N framework pin(s) resolve" for an app whose relative pin pointed at a directory that is not there —
   // and `pin/portable` below tells apps to use exactly that spelling, so the recommended shape was the
   // unprobed one. A published specifier stays unprobed because it has no path, not because it was skipped.
-  const dead = frameworkPins.filter(([, v]) => {
+  const dead = frameworkPins.filter(([key, v]) => {
     const p = localPinPath(v);
-    return p !== null && !pinExists(p);
+    if (p === null) return false;
+    const local = Object.hasOwn(localMap?.imports ?? {}, key);
+    const map = local ? localMap : parentMap;
+    const path =
+      !isAbsolute(p) && map && (!local || cfg.importMap !== undefined)
+        ? relative(resolve("."), fileURLToPath(new URL(p, map.base)))
+        : p;
+    return !pinExists(path);
   });
   if (!pin) {
     out.push({
@@ -1272,12 +1482,27 @@ function checkDenoJson(
         },
     );
   }
-  out.push(checkCertifiedPins(cfg.imports));
+  out.push(
+    checkProjectCertifiedPins(cfg.workspace, sources, unreadable, [
+      { map: localMap, path: name },
+      ...parentConfig && workspaceRoot
+        ? [{ map: parentMap ?? null, path: workspaceRoot.path }]
+        : [],
+    ], readImportMap),
+  );
   out.push(checkDependencyPins(cfg.imports, name, sources));
+  const coherenceSources = workspaceRoot && inheritedImports.length > 0
+    ? {
+      ...sources,
+      [workspaceRoot.path]: JSON.stringify({
+        imports: Object.fromEntries(inheritedImports),
+      }),
+    }
+    : sources;
   out.push(
     checkVersionCoherent(
       cfg as Record<string, unknown>,
-      sources,
+      coherenceSources,
       name,
       unreadable,
     ),
@@ -1453,6 +1678,8 @@ export function runDoctorChecks(
       p.denoJsonName,
       p.packageJson,
       p.unreadable ?? [],
+      p.workspaceRoot,
+      p.readImportMap,
     ),
     ...checkPg(p.databaseUrl, p.pg),
   ];

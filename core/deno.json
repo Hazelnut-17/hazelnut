@@ -1,6 +1,6 @@
 {
   "name": "@hazelnut/core",
-  "version": "0.91.6",
+  "version": "0.91.7",
   "license": "Apache-2.0",
   "exports": {
     ".": "./src/mod-core.ts",
@@ -179,6 +179,7 @@
       "src/core/run-grant.ts",
       "src/core/schema-storage-types.ts",
       "src/core/slot.ts",
+      "src/core/source-import-map.ts",
       "src/core/statement-read.ts",
       "src/core/structural-violation.ts",
       "src/core/surface-caller.ts",

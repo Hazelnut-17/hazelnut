@@ -11,7 +11,7 @@
  * dark to the oracle, and `--vendor` fills it with the framework's own `src/`, not the app's.
  */
 import { stripJsoncComments } from "./framework-literals.ts";
-import { dirname, resolve } from "node:path";
+import { dirname, posix, relative, resolve, sep } from "node:path";
 
 /** Framework scratch only; never an authored module namespace. */
 export const VERIFY_SCRATCH_DIR = ".hazelnut-verify";
@@ -109,6 +109,56 @@ export function findDenoConfigUpward(startDir: string): {
     dir = parent;
   }
   return null;
+}
+
+/** Deno applies workspace include and exclude patterns in declaration order. */
+export function isDenoWorkspaceMember(entries: unknown, path: string): boolean {
+  if (!Array.isArray(entries)) return false;
+  let included = false;
+  for (const entry of entries) {
+    if (typeof entry !== "string") continue;
+    const exclude = entry.startsWith("!");
+    const pattern = (exclude ? entry.slice(1) : entry)
+      .replace(/^\.\//, "").replace(/\/+$/, "");
+    if (path === pattern || posix.matchesGlob?.(path, pattern)) {
+      included = !exclude;
+    }
+  }
+  return included;
+}
+
+/** A doctor invocation in a workspace member inherits only the root that lists it. */
+export function readDoctorWorkspaceRoot(dir: string): {
+  readonly path: string;
+  readonly text: string;
+} | undefined {
+  const member = resolve(dir);
+  let parent = dirname(member);
+  while (parent !== member) {
+    const config = readDenoConfigReport(parent);
+    if (config.unreadable) return undefined;
+    if (config.text !== undefined) {
+      let entries: unknown;
+      try {
+        entries = (JSON.parse(stripJsoncComments(config.text)) as {
+          workspace?: unknown;
+        } | null)?.workspace;
+      } catch {
+        return undefined;
+      }
+      const path = relative(parent, member).split(sep).join("/");
+      return isDenoWorkspaceMember(entries, path)
+        ? {
+          path: relative(member, `${parent}/${config.name}`),
+          text: config.text,
+        }
+        : undefined;
+    }
+    const above = dirname(parent);
+    if (above === parent) break;
+    parent = above;
+  }
+  return undefined;
 }
 
 /**

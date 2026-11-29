@@ -4,6 +4,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { LINTED_EXTENSIONS } from "../cli/hazelnut-io.ts";
 import { stripJsoncComments } from "../core/framework-literals.ts";
 import { SourceAst, sourceNode } from "./source-ast.ts";
+import { resolveSourceImport } from "../core/source-import-map.ts";
 
 export interface SourceReachConfig {
   readonly root?: string;
@@ -82,31 +83,6 @@ export function appSourceFiles(
   const urlOf = (file: string) =>
     pathToFileURL(isAbsolute(file) ? file : resolve(root, file)).href;
   const urls = new Map(files.map((file) => [urlOf(file), file]));
-  const normalize = (specifier: string, from: string): string =>
-    /^(?:\.|\/|[a-z][\w+.-]*:)/i.test(specifier)
-      ? new URL(specifier, from).href
-      : specifier;
-  const mapSpecifier = (specifier: string, referrer: string): string | null => {
-    const normalized = normalize(specifier, referrer);
-    const maps = Object.entries(config.scopes ?? {}).filter(([scope]) =>
-      referrer.startsWith(new URL(scope, base).href)
-    ).sort(([a], [b]) => b.length - a.length).map(([, map]) => map);
-    maps.push(config.imports ?? {});
-    for (const map of maps) {
-      const match = Object.entries(map).filter(([key]) => {
-        const normalizedKey = normalize(key, base);
-        return normalized === normalizedKey ||
-          normalizedKey.endsWith("/") && normalized.startsWith(normalizedKey);
-      }).sort(([a], [b]) => b.length - a.length)[0];
-      if (match) {
-        const [key, target] = match, normalizedKey = normalize(key, base);
-        if (normalized !== normalizedKey && !target.endsWith("/")) return null;
-        return normalize(target + normalized.slice(normalizedKey.length), base);
-      }
-    }
-    if (normalized.startsWith("#")) return null;
-    return normalized;
-  };
   for (let index = 0; index < pending.length; index++) {
     const file = pending[index]!, text = sources[file]!;
     let ast: SourceAst;
@@ -137,7 +113,10 @@ export function appSourceFiles(
       if (specifier === null) return new Set(files);
       let target: string | null;
       try {
-        target = mapSpecifier(specifier, urlOf(file));
+        target = resolveSourceImport(specifier, urlOf(file), [{
+          ...config,
+          base,
+        }]);
       } catch {
         return new Set(files);
       }
