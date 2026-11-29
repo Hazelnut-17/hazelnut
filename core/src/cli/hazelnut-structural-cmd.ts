@@ -19,7 +19,15 @@ import {
   STRUCTURAL_APP_META,
   structuralInvariants,
 } from "../invariants/roster.ts";
-import { appDirFromArg, collectAppSources, loadApp } from "./hazelnut-io.ts";
+import {
+  appDirFromArg,
+  loadApp,
+  readSourceTreeChecked,
+} from "./hazelnut-io.ts";
+import {
+  vendorCorpusFindings,
+  withoutVerifiedVendor,
+} from "./vendor-corpus.ts";
 import { findDenoConfigUpward, loadDoctorSources } from "../core/app-walk.ts";
 import { parseSurfacesFlag } from "./flag-roster.ts";
 import type { BuildModule } from "./dispatch.ts";
@@ -226,12 +234,14 @@ export async function dispatchStructural(
   const dir = appDirFromArg(modPath);
   const pinRoot = findDenoConfigUpward(dir);
   const pinSources = loadDoctorSources(pinRoot?.dir ?? dir, pinRoot?.text);
-  let sources: Record<string, string> = { ...pinSources.sources };
-  try {
-    sources = { ...sources, ...await collectAppSources(".") };
-  } catch {
-    /* unreadable source tree — floorRungViolations owns that verdict */
-  }
+  const root = Deno.cwd();
+  const corpus = await readSourceTreeChecked(root);
+  const scopedPins = withoutVerifiedVendor(
+    pinSources.sources,
+    pinRoot?.dir ?? dir,
+    corpus.vendor,
+  );
+  const sources = { ...scopedPins, ...corpus.sources };
   const violations = attributeAppConfigFindings([
     ...applyOptIn(runStructural(app)),
     ...toolExplosionViolations(app),
@@ -240,9 +250,18 @@ export async function dispatchStructural(
     ...opDoorWithheldViolations(app),
     // Editor wiring remains checked, but source coverage comes from the owned
     // floor run below, never from a claim about the app's CI shell task.
-    ...await floorRungViolations(Deno.cwd()),
-    ...await ownedFloorViolations(Deno.cwd()),
-    ...versionLiteralViolations(pinRoot?.text, pinSources.sources, [
+    ...await floorRungViolations(
+      root,
+      undefined,
+      undefined,
+      () =>
+        corpus.errors.length
+          ? Promise.reject(new Error("app source corpus is incomplete"))
+          : Promise.resolve(corpus.sources),
+    ),
+    ...await ownedFloorViolations(root, corpus),
+    ...vendorCorpusFindings(corpus.vendor, root),
+    ...versionLiteralViolations(pinRoot?.text, scopedPins, [
       ...pinSources.unreadable,
       ...(pinRoot?.unreadable ? [pinRoot.unreadable] : []),
     ], pinRoot?.name),

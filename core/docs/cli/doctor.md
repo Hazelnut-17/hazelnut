@@ -19,6 +19,20 @@ To rebuild the lockfile, run the app's normal CI tasks with a writable lockfile
 so Deno records the dependencies of the app, CLI and tests. Review and commit
 `deno.lock`, then repeat the checks with the lockfile frozen.
 
+## Record integrity for Deno-vendored dependencies
+
+After Deno populates `vendor/` for an app with `"vendor": true`, run
+`deno task doctor --record-vendor-integrity` from the app or workspace root
+while you have access to JSR. It saves the raw metadata for the versions in
+`deno.lock` under `vendor/.hazelnut-integrity/`. Commit that directory alongside
+the vendor files and lockfile for repeatable offline checks. Run the command
+again after updating the lockfile.
+
+Verify uses that evidence offline. Files with matching bytes stay outside the
+app-source checks. Locally changed files and files whose provenance could not be
+established stay in scope and receive a file-specific advisory. Direct URL
+dependencies can use the URL hashes already in `deno.lock`.
+
 ## Checks
 
 | Check                        | ok                                                                                                                                                            | warn                                                                                                                                                   | fail                                                                                                                                                              |

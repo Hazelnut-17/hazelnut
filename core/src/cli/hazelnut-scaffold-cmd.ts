@@ -3,6 +3,7 @@ import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import type { App } from "../core/app.ts";
 import { EXPLAIN_SERVICEABLE_FLAGS } from "../core/contract.ts";
+import { recordNativeVendorIntegrity } from "../core/native-vendor.ts";
 import { postgresDb } from "../data/db.ts";
 import {
   applyRegistration,
@@ -183,6 +184,18 @@ export async function dispatchScaffold(
     Deno.exit(0);
   }
   if (cmd === "doctor") {
+    if (modPath === "--record-vendor-integrity") {
+      try {
+        const count = await recordNativeVendorIntegrity(Deno.cwd());
+        console.log(
+          `Recorded lock-verified metadata for ${count} JSR package(s).`,
+        );
+      } catch (error) {
+        console.error(`doctor: ${explainError(error)}`);
+        Deno.exit(1);
+      }
+      Deno.exit(0);
+    }
     // environment checkup (cli/doctor.md): real probes assembled here, checks stay pure/testable.
     const { lockStateFromPorcelain, renderDoctor, runDoctorChecks } =
       await import(

@@ -1,6 +1,6 @@
 {
   "name": "@hazelnut/core",
-  "version": "0.91.8",
+  "version": "0.92.0",
   "license": "Apache-2.0",
   "exports": {
     ".": "./src/mod-core.ts",
@@ -115,6 +115,7 @@
       "src/cli/rotate-key-source.ts",
       "src/cli/scaffold-nut.ts",
       "src/cli/scaffold.ts",
+      "src/cli/vendor-corpus.ts",
       "src/cli/verb-consequence.ts",
       "src/cli/verify-scratch.ts",
       "src/cli/version-literals.ts",
@@ -161,6 +162,7 @@
       "src/core/module-spi.ts",
       "src/core/native-equality.ts",
       "src/core/native-types.ts",
+      "src/core/native-vendor.ts",
       "src/core/op-contract.ts",
       "src/core/op-output-aliases.ts",
       "src/core/op-slots.ts",

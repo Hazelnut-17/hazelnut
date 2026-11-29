@@ -1,5 +1,5 @@
 // Barrel re-exports keep import sites stable.
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 import { isProxy } from "node:util/types";
@@ -31,6 +31,11 @@ import {
   APP_SOURCE_SKIP,
   CORPUS_SKIP,
 } from "../core/app-walk.ts";
+import {
+  classifyNativeVendor,
+  nativeVendorRelative,
+  readNativeVendor,
+} from "../core/native-vendor.ts";
 import { SCAFFOLD_TOOLING_GRANT_FLAGS } from "./scaffold.ts";
 
 export { APP_SOURCE_EXTS, APP_SOURCE_SKIP, CORPUS_SKIP };
@@ -613,9 +618,14 @@ async function* readDirSafe(d: string): AsyncIterable<Deno.DirEntry> {
 export async function readSourceTreeChecked(dir: string): Promise<{
   readonly sources: Record<string, string>;
   readonly errors: ReadonlyArray<CorpusReadError>;
+  readonly vendor?: VendorCorpusReport;
 }> {
   const sources: Record<string, string> = {};
   const errors: CorpusReadError[] = [];
+  const native = readNativeVendor(dir);
+  const vendor: VendorCorpusReport | undefined = native
+    ? { identical: new Set(), retained: [] }
+    : undefined;
   const why = (e: unknown) => e instanceof Error ? e.message : String(e);
   const SKIP = CORPUS_SKIP;
   const walked = new Set<string>();
@@ -656,7 +666,23 @@ export async function readSourceTreeChecked(dir: string): Promise<{
       }
       if (kind.isFile && isLintedSource(e.name)) {
         try {
-          sources[p] = await Deno.readTextFile(p);
+          const path = native && nativeVendorRelative(native, p);
+          if (!path || !vendor || !native) {
+            sources[p] = await Deno.readTextFile(p);
+            continue;
+          }
+          const bytes = await Deno.readFile(p);
+          const finding = classifyNativeVendor(native, path, p, bytes);
+          if (finding.status === "identical") {
+            vendor.identical.add(resolve(p));
+            continue;
+          }
+          vendor.retained.push({
+            path: p,
+            status: finding.status,
+            upstream: finding.upstream,
+          });
+          sources[p] = new TextDecoder().decode(bytes);
         } catch (err) {
           errors.push({ path: p, error: why(err) });
         }
@@ -664,7 +690,16 @@ export async function readSourceTreeChecked(dir: string): Promise<{
     }
   };
   await walk(dir);
-  return { sources, errors };
+  return { sources, errors, ...(vendor ? { vendor } : {}) };
+}
+
+export interface VendorCorpusReport {
+  readonly identical: Set<string>;
+  readonly retained: Array<{
+    readonly path: string;
+    readonly status: "modified" | "unknown";
+    readonly upstream?: string;
+  }>;
 }
 
 /** The corpus alone, for readers with no channel to report a gap on (scaffold-time scans). A caller that

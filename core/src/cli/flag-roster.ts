@@ -271,7 +271,7 @@ export const CORE_FLAGS: Readonly<
   ],
   add: ["--features", "--ops"],
   install: ["--from"],
-  doctor: [],
+  doctor: ["--record-vendor-integrity"],
   // `--surfaces` is recognised so the core build can refuse it with its reason (hazelnut-structural-cmd.ts);
   // a build carrying extra rungs widens this key with the flags they add.
   verify: ["--json", "--surfaces"],
