@@ -115,5 +115,5 @@ export function describeMixedFrameworkVersions(
     .map(([v, paths]) => `${v} (${[...paths].sort().join(", ")})`);
   return `this tree names ${found.size} framework versions — ${
     where.join("; ")
-  }. A leftover pin still runs the older CLI against a newer tree.`;
+  }. Align the published pins in the listed files.`;
 }

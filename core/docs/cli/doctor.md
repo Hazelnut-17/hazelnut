@@ -43,10 +43,11 @@ so Deno records the dependencies of the app, CLI and tests. Review and commit
 `pin/certified` checks declared import-map pins and static module references in
 TypeScript app files, including re-exports and identifiable dynamic imports. It
 applies Deno import mappings, including scoped mappings and local import map
-files. At a workspace root it checks each member with the root bindings it
-inherits and the member's overrides. From a member directory it checks that
-member's effective pins. This check applies when a published capability module
-is pinned. `pin/version-coherent` also checks projects that use only Core.
+files. The workspace root supplies scoped bindings. A member's imports override
+bindings at that member's directory scope. From a member directory doctor checks
+that member's effective pins. This check applies when a published capability
+module is pinned. `pin/version-coherent` also checks projects that use only
+Core.
 
 Doctor checks the effective `deno task` set from both `deno.json`/`deno.jsonc`
 and `package.json` scripts. A same-named Deno task wins; package scripts are

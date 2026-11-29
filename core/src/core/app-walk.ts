@@ -94,13 +94,16 @@ export function readDenoConfigReport(dir: string): {
 /** Find the nearest config for an app entry under a `src/` layout. */
 export function findDenoConfigUpward(startDir: string): {
   readonly dir: string;
+  readonly name?: string;
   readonly text?: string;
   readonly unreadable?: string;
 } | null {
   let dir = resolve(startDir);
   for (let hops = 0; hops < 40; hops++) {
     const config = readDenoConfigReport(dir);
-    if (config.text !== undefined) return { dir, text: config.text };
+    if (config.text !== undefined) {
+      return { dir, name: config.name, text: config.text };
+    }
     if (config.unreadable) {
       return { dir, unreadable: `${dir}/${config.unreadable}` };
     }

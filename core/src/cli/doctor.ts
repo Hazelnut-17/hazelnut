@@ -464,12 +464,12 @@ export function pinnedPluginSpecifier(
  *  The version keeps its pre-release and build suffix. Stopping at `x.y.z` made
  *  `0.18.4-rc.1` certify as `0.18.4`. */
 const JSR_HAZELNUT =
-  /^(?:jsr:@hazelnut\/([a-z-]+)@|https:\/\/jsr\.io\/@hazelnut\/([a-z-]+)\/)(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?)(?:\/|$)/;
+  /^(?:jsr:\/?@hazelnut\/([a-z-]+)@|https:\/\/jsr\.io\/@hazelnut\/([a-z-]+)\/)(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?)(?:\/|$)/;
 
 function publishedHazelnutPin(
   spec: string,
 ): { name: string; version: string } | null {
-  const m = spec.match(JSR_HAZELNUT);
+  const m = JSR_HAZELNUT.exec(spec);
   if (m === null) return null;
   const name = m[1] ?? m[2];
   const version = m[3];
@@ -562,7 +562,9 @@ function readPinImportMap(
   base: string,
   read: DoctorProbes["readImportMap"],
 ): SourceImportMap | null {
-  if (config.importMap === undefined) return { ...config, base };
+  if (config.importMap === undefined) {
+    return { ...config, base, expandPackagePrefixes: true };
+  }
   try {
     const url = new URL(config.importMap, base);
     if (url.protocol !== "file:") return null;
@@ -570,7 +572,7 @@ function readPinImportMap(
     if (text == null) return null;
     const map = parseDenoConfig(text) as PinImportConfig | null;
     return map && typeof map === "object" && !Array.isArray(map)
-      ? { ...map, base: url.href }
+      ? { imports: map.imports, scopes: map.scopes, base: url.href }
       : null;
   } catch {
     return null;

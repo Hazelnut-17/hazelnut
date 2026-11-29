@@ -12,12 +12,12 @@ export function versionLiteralViolations(
   denoJson: string | undefined,
   sources: Readonly<Record<string, string>> = {},
   unreadable: readonly string[] = [],
+  configName = "deno.json",
 ): Violation[] {
   const texts: Record<string, string> = { ...sources };
-  if (denoJson !== undefined) texts["deno.json"] = denoJson;
-  const mixed = describeMixedFrameworkVersions(
-    collectFrameworkVersionLiterals(texts),
-  );
+  if (denoJson !== undefined) texts[configName] = denoJson;
+  const versions = collectFrameworkVersionLiterals(texts);
+  const mixed = describeMixedFrameworkVersions(versions);
   const skipped = unreadable.length === 0
     ? null
     : `${
@@ -32,7 +32,12 @@ export function versionLiteralViolations(
   const unreadOnly = mixed === null;
   const alignPins =
     "align the published framework versions in the listed files";
-  const at = { file: "deno.json", startLine: 1 };
+  const file = unreadOnly
+    ? unreadable[0]!
+    : denoJson !== undefined
+    ? configName
+    : [...versions.values()].flatMap((paths) => [...paths]).sort()[0]!;
+  const at = { file, startLine: 1 };
   const responsible = {
     kind: "unknown" as const,
     why: unreadOnly

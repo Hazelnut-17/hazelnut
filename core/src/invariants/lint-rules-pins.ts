@@ -32,7 +32,7 @@ export function versionLiteralsAt(anchorDir: string): string | null {
   }
   const walked = loadDoctorSources(cfg.dir, cfg.text);
   const rel: Record<string, string> = {
-    "deno.json": stripJsoncComments(cfg.text!),
+    [cfg.name ?? "deno.json"]: stripJsoncComments(cfg.text!),
   };
   const prefix = `${cfg.dir}/`;
   for (const [path, text] of Object.entries(walked.sources)) {

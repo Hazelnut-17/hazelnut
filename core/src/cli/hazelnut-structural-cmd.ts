@@ -19,12 +19,8 @@ import {
   STRUCTURAL_APP_META,
   structuralInvariants,
 } from "../invariants/roster.ts";
-import {
-  collectAppSources,
-  loadApp,
-  readAppDenoConfigText,
-} from "./hazelnut-io.ts";
-import { loadDoctorSources } from "../core/app-walk.ts";
+import { appDirFromArg, collectAppSources, loadApp } from "./hazelnut-io.ts";
+import { findDenoConfigUpward, loadDoctorSources } from "../core/app-walk.ts";
 import { parseSurfacesFlag } from "./flag-roster.ts";
 import type { BuildModule } from "./dispatch.ts";
 import {
@@ -227,8 +223,9 @@ export async function dispatchStructural(
   // The tool-explosion advisory joins the fold rather than the banner: it is pure over the composed model,
   // reads nothing a core build lacks, and a core consumer who ships an MCP surface can explode it. Withholding
   // a check this build can run, under a verdict that says "clean", is the failure the banner exists to name.
-  const denoJson = await readAppDenoConfigText(".");
-  const pinSources = loadDoctorSources(".", denoJson);
+  const dir = appDirFromArg(modPath);
+  const pinRoot = findDenoConfigUpward(dir);
+  const pinSources = loadDoctorSources(pinRoot?.dir ?? dir, pinRoot?.text);
   let sources: Record<string, string> = { ...pinSources.sources };
   try {
     sources = { ...sources, ...await collectAppSources(".") };
@@ -245,7 +242,10 @@ export async function dispatchStructural(
     // floor run below, never from a claim about the app's CI shell task.
     ...await floorRungViolations(Deno.cwd()),
     ...await ownedFloorViolations(Deno.cwd()),
-    ...versionLiteralViolations(denoJson, sources, pinSources.unreadable),
+    ...versionLiteralViolations(pinRoot?.text, pinSources.sources, [
+      ...pinSources.unreadable,
+      ...(pinRoot?.unreadable ? [pinRoot.unreadable] : []),
+    ], pinRoot?.name),
   ], sources);
   console.log(
     rest.includes("--json")
